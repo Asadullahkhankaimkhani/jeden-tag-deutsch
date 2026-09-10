@@ -147,6 +147,112 @@ export async function getWords(query = "") {
   );
 }
 
+export type AddVocabularyInput = {
+  german: string;
+  english: string;
+  article?: VocabularyWord["article"];
+  plural?: string;
+  exampleGerman?: string;
+  exampleEnglish?: string;
+};
+
+export type AddVocabularyResult =
+  | { status: "added"; word: VocabularyWord }
+  | { status: "duplicate"; word: VocabularyWord };
+
+function cleanRequired(value: string, field: string, maxLength: number) {
+  const cleaned = value.trim().replace(/\s+/g, " ");
+
+  if (!cleaned) {
+    throw new Error(`${field} is required.`);
+  }
+
+  if (cleaned.length > maxLength) {
+    throw new Error(`${field} must be ${maxLength} characters or fewer.`);
+  }
+
+  if (/[\u0000-\u001F\u007F]/.test(cleaned)) {
+    throw new Error(`${field} contains unsupported characters.`);
+  }
+
+  return cleaned;
+}
+
+function cleanOptional(value: string | undefined, maxLength: number) {
+  if (value === undefined) return null;
+
+  const cleaned = value.trim().replace(/\s+/g, " ");
+  if (!cleaned) return null;
+  if (cleaned.length > maxLength) {
+    throw new Error(
+      `Optional fields must be ${maxLength} characters or fewer.`,
+    );
+  }
+  if (/[\u0000-\u001F\u007F]/.test(cleaned)) {
+    throw new Error("Optional fields contain unsupported characters.");
+  }
+
+  return cleaned;
+}
+
+export async function addVocabularyWord(
+  input: AddVocabularyInput,
+): Promise<AddVocabularyResult> {
+  const german = cleanRequired(input.german, "German", 100);
+  const english = cleanRequired(input.english, "English", 200);
+  const plural = cleanOptional(input.plural, 100);
+  const exampleGerman = cleanOptional(input.exampleGerman, 300) ?? german;
+  const exampleEnglish = cleanOptional(input.exampleEnglish, 300) ?? english;
+  const db = await getDb();
+
+  if (input.article && !["der", "die", "das"].includes(input.article)) {
+    throw new Error("Article must be der, die, or das.");
+  }
+
+  const existing = await db.getFirstAsync<VocabularyWord>(
+    "SELECT * FROM vocabulary WHERE LOWER(TRIM(german)) = LOWER(?) LIMIT 1",
+    german,
+  );
+
+  if (existing) {
+    return { status: "duplicate", word: existing };
+  }
+
+  const word: VocabularyWord = {
+    id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    german,
+    english,
+    article: input.article,
+    plural: plural ?? undefined,
+    exampleGerman,
+    exampleEnglish,
+    level: "A1.1",
+    frequencyRank: 9999,
+    partOfSpeech: "other",
+    tags: ["custom"],
+  };
+
+  await db.runAsync(
+    "INSERT INTO vocabulary VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    word.id,
+    word.german,
+    word.english,
+    word.article ?? null,
+    word.plural ?? null,
+    word.exampleGerman,
+    word.exampleEnglish,
+    word.level,
+    word.frequencyRank,
+    word.partOfSpeech,
+    null,
+    null,
+    null,
+    JSON.stringify(word.tags),
+  );
+
+  return { status: "added", word };
+}
+
 export async function importVocabularyCsv(csv: string) {
   const db = await getDb();
 
