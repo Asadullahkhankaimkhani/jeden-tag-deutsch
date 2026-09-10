@@ -58,6 +58,9 @@ export async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
       correct INTEGER NOT NULL DEFAULT 0,
       total INTEGER NOT NULL DEFAULT 0
     );
+
+    CREATE INDEX IF NOT EXISTS vocabulary_frequency_idx
+      ON vocabulary(frequencyRank, id);
   `);
 
   const count = await db.getFirstAsync<{ count: number }>(
@@ -134,17 +137,37 @@ export async function getSessionWords(goal: number) {
   return [...due, ...fresh];
 }
 
-export async function getWords(query = "") {
+const DEFAULT_WORD_PAGE_SIZE = 50;
+
+export async function getWordsPage(
+  query = "",
+  limit = DEFAULT_WORD_PAGE_SIZE,
+  offset = 0,
+) {
+  const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 100);
+  const safeOffset = Math.max(Math.floor(offset), 0);
   const db = await getDb();
   const q = `%${query}%`;
 
-  return db.getAllAsync<VocabularyWord>(
-    "SELECT * FROM vocabulary WHERE german LIKE ? OR english LIKE ? OR article LIKE ? OR tags LIKE ? ORDER BY frequencyRank",
+  const rows = await db.getAllAsync<VocabularyWord>(
+    "SELECT * FROM vocabulary WHERE german LIKE ? OR english LIKE ? OR article LIKE ? OR tags LIKE ? ORDER BY frequencyRank, id LIMIT ? OFFSET ?",
     q,
     q,
     q,
     q,
+    safeLimit + 1,
+    safeOffset,
   );
+
+  return {
+    words: rows.slice(0, safeLimit),
+    hasMore: rows.length > safeLimit,
+  };
+}
+
+export async function getWords(query = "") {
+  const page = await getWordsPage(query, 100, 0);
+  return page.words;
 }
 
 export type AddVocabularyInput = {

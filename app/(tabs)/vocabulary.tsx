@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   FlatList,
@@ -15,7 +15,7 @@ import {
 import {
   addVocabularyWord,
   deleteVocabularyWord,
-  getWords,
+  getWordsPage,
   updateVocabularyWord,
 } from "@/database/repository";
 import { VocabularyWord } from "@/data/a1-1";
@@ -36,20 +36,61 @@ const emptyForm: FormState = {
   article: "",
   plural: "",
 };
+const PAGE_SIZE = 50;
 
 export default function Vocabulary() {
   const t = useTheme(),
     [q, setQ] = useState(""),
     [words, setWords] = useState<VocabularyWord[]>([]),
+    [hasMore, setHasMore] = useState(true),
+    [loading, setLoading] = useState(true),
+    [loadingMore, setLoadingMore] = useState(false),
     [form, setForm] = useState<FormState>(emptyForm),
     [showAdd, setShowAdd] = useState(false),
     [editingWord, setEditingWord] = useState<VocabularyWord | null>(null),
     [saving, setSaving] = useState(false),
     [deletingId, setDeletingId] = useState<string | null>(null);
+  const requestId = useRef(0);
 
   useEffect(() => {
-    getWords(q).then(setWords);
+    const currentRequest = ++requestId.current;
+    const timer = setTimeout(async () => {
+      setLoading(true);
+
+      try {
+        const page = await getWordsPage(q, PAGE_SIZE, 0);
+        if (currentRequest !== requestId.current) return;
+        setWords(page.words);
+        setHasMore(page.hasMore);
+      } finally {
+        if (currentRequest === requestId.current) setLoading(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
   }, [q]);
+
+  const reloadWords = async () => {
+    const page = await getWordsPage(q, PAGE_SIZE, 0);
+    setWords(page.words);
+    setHasMore(page.hasMore);
+  };
+
+  const loadMoreWords = async () => {
+    if (loading || loadingMore || !hasMore) return;
+
+    const currentRequest = requestId.current;
+    setLoadingMore(true);
+
+    try {
+      const page = await getWordsPage(q, PAGE_SIZE, words.length);
+      if (currentRequest !== requestId.current) return;
+      setWords((current) => [...current, ...page.words]);
+      setHasMore(page.hasMore);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const updateForm = (field: keyof FormState, value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -103,7 +144,7 @@ export default function Vocabulary() {
         return;
       }
 
-      setWords(await getWords(q));
+      await reloadWords();
       closeAddForm(true);
       Alert.alert(
         editingWord ? "Word updated" : "Word added",
@@ -139,7 +180,7 @@ export default function Vocabulary() {
 
     try {
       await deleteVocabularyWord(word.id);
-      setWords(await getWords(q));
+      await reloadWords();
     } catch (error) {
       Alert.alert(
         "Could not delete word",
@@ -176,6 +217,26 @@ export default function Vocabulary() {
         data={words}
         keyExtractor={(x) => x.id}
         contentContainerStyle={{ paddingBottom: 30 }}
+        onEndReached={loadMoreWords}
+        onEndReachedThreshold={0.5}
+        initialNumToRender={20}
+        maxToRenderPerBatch={20}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === "android"}
+        ListEmptyComponent={
+          loading ? null : (
+            <Text style={[styles.muted, s.empty, { color: t.muted }]}>
+              No words found.
+            </Text>
+          )
+        }
+        ListFooterComponent={
+          loadingMore ? (
+            <Text style={[styles.muted, s.footer, { color: t.muted }]}>
+              Loading more...
+            </Text>
+          ) : null
+        }
         renderItem={({ item }) => (
           <View style={[s.row, { borderBottomColor: t.border }]}>
             <View>
@@ -297,6 +358,8 @@ const s = StyleSheet.create({
   },
   input: { borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 16 },
   rowActions: { flexDirection: "row", alignItems: "center", gap: 14 },
+  empty: { textAlign: "center", paddingTop: 40 },
+  footer: { textAlign: "center", paddingVertical: 18 },
   modalBackdrop: {
     flex: 1,
     justifyContent: "flex-end",
