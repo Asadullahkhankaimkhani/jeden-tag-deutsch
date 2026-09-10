@@ -160,6 +160,10 @@ export type AddVocabularyResult =
   | { status: "added"; word: VocabularyWord }
   | { status: "duplicate"; word: VocabularyWord };
 
+export type UpdateVocabularyResult =
+  | { status: "updated"; word: VocabularyWord }
+  | { status: "duplicate"; word: VocabularyWord };
+
 function cleanRequired(value: string, field: string, maxLength: number) {
   const cleaned = value.trim().replace(/\s+/g, " ");
 
@@ -251,6 +255,76 @@ export async function addVocabularyWord(
   );
 
   return { status: "added", word };
+}
+
+export async function updateVocabularyWord(
+  id: string,
+  input: AddVocabularyInput,
+): Promise<UpdateVocabularyResult> {
+  const german = cleanRequired(input.german, "German", 100);
+  const english = cleanRequired(input.english, "English", 200);
+  const plural = cleanOptional(input.plural, 100);
+  const exampleGerman = cleanOptional(input.exampleGerman, 300);
+  const exampleEnglish = cleanOptional(input.exampleEnglish, 300);
+  const db = await getDb();
+
+  if (input.article && !["der", "die", "das"].includes(input.article)) {
+    throw new Error("Article must be der, die, or das.");
+  }
+
+  const existing = await db.getFirstAsync<VocabularyWord>(
+    "SELECT * FROM vocabulary WHERE LOWER(TRIM(german)) = LOWER(?) AND id != ? LIMIT 1",
+    german,
+    id,
+  );
+
+  if (existing) {
+    return { status: "duplicate", word: existing };
+  }
+
+  const current = await db.getFirstAsync<VocabularyWord>(
+    "SELECT * FROM vocabulary WHERE id = ? LIMIT 1",
+    id,
+  );
+
+  if (!current) {
+    throw new Error("The vocabulary word no longer exists.");
+  }
+
+  await db.runAsync(
+    "UPDATE vocabulary SET german=?, english=?, article=?, plural=?, exampleGerman=?, exampleEnglish=? WHERE id=?",
+    german,
+    english,
+    input.article ?? null,
+    plural,
+    exampleGerman ?? german,
+    exampleEnglish ?? english,
+    id,
+  );
+
+  return {
+    status: "updated",
+    word: {
+      ...current,
+      german,
+      english,
+      article: input.article,
+      plural: plural ?? undefined,
+      exampleGerman: exampleGerman ?? german,
+      exampleEnglish: exampleEnglish ?? english,
+    },
+  };
+}
+
+export async function deleteVocabularyWord(id: string) {
+  const db = await getDb();
+  const result = await db.runAsync("DELETE FROM vocabulary WHERE id=?", id);
+
+  if (!result.changes) {
+    throw new Error("The vocabulary word no longer exists.");
+  }
+
+  await db.runAsync("DELETE FROM reviews WHERE wordId=?", id);
 }
 
 export async function importVocabularyCsv(csv: string) {

@@ -10,11 +10,18 @@ import {
   TextInput,
   View,
   StyleSheet,
+  Pressable,
 } from "react-native";
-import { addVocabularyWord, getWords } from "@/database/repository";
+import {
+  addVocabularyWord,
+  deleteVocabularyWord,
+  getWords,
+  updateVocabularyWord,
+} from "@/database/repository";
 import { VocabularyWord } from "@/data/a1-1";
 import { Button, Screen, styles, useTheme } from "@/components/ui";
 import { AudioButton } from "@/components/AudioButton";
+import { Ionicons } from "@expo/vector-icons";
 
 type FormState = {
   german: string;
@@ -36,7 +43,9 @@ export default function Vocabulary() {
     [words, setWords] = useState<VocabularyWord[]>([]),
     [form, setForm] = useState<FormState>(emptyForm),
     [showAdd, setShowAdd] = useState(false),
-    [saving, setSaving] = useState(false);
+    [editingWord, setEditingWord] = useState<VocabularyWord | null>(null),
+    [saving, setSaving] = useState(false),
+    [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
     getWords(q).then(setWords);
@@ -49,21 +58,42 @@ export default function Vocabulary() {
   const closeAddForm = (force = false) => {
     if (saving && !force) return;
     setShowAdd(false);
+    setEditingWord(null);
     setForm(emptyForm);
+  };
+
+  const openAddForm = () => {
+    setEditingWord(null);
+    setForm(emptyForm);
+    setShowAdd(true);
+  };
+
+  const openEditForm = (word: VocabularyWord) => {
+    setEditingWord(word);
+    setForm({
+      german: word.german,
+      english: word.english,
+      article: word.article ?? "",
+      plural: word.plural ?? "",
+    });
+    setShowAdd(true);
   };
 
   const saveWord = async () => {
     setSaving(true);
 
     try {
-      const result = await addVocabularyWord({
+      const input = {
         german: form.german,
         english: form.english,
         article: form.article.trim()
           ? (form.article.trim().toLowerCase() as VocabularyWord["article"])
           : undefined,
         plural: form.plural,
-      });
+      };
+      const result = editingWord
+        ? await updateVocabularyWord(editingWord.id, input)
+        : await addVocabularyWord(input);
 
       if (result.status === "duplicate") {
         Alert.alert(
@@ -75,7 +105,10 @@ export default function Vocabulary() {
 
       setWords(await getWords(q));
       closeAddForm(true);
-      Alert.alert("Word added", `“${result.word.german}” is ready to learn.`);
+      Alert.alert(
+        editingWord ? "Word updated" : "Word added",
+        `“${result.word.german}” is ${editingWord ? "updated" : "ready to learn"}.`,
+      );
     } catch (error) {
       Alert.alert(
         "Could not add word",
@@ -86,12 +119,43 @@ export default function Vocabulary() {
     }
   };
 
+  const confirmDelete = (word: VocabularyWord) => {
+    Alert.alert(
+      "Delete word?",
+      `This will also remove review progress for “${word.german}”.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => deleteWord(word),
+        },
+      ],
+    );
+  };
+
+  const deleteWord = async (word: VocabularyWord) => {
+    setDeletingId(word.id);
+
+    try {
+      await deleteVocabularyWord(word.id);
+      setWords(await getWords(q));
+    } catch (error) {
+      Alert.alert(
+        "Could not delete word",
+        error instanceof Error ? error.message : "Please try again.",
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <Screen>
       <View style={s.top}>
         <View style={s.header}>
           <Text style={[styles.h1, { color: t.text }]}>Vocabulary</Text>
-          <Button title="Add word" onPress={() => setShowAdd(true)} />
+          <Button title="Add word" onPress={openAddForm} />
         </View>
         <TextInput
           value={q}
@@ -122,7 +186,23 @@ export default function Vocabulary() {
                 {item.english}
               </Text>
             </View>
-            <AudioButton text={item.german} />
+            <View style={s.rowActions}>
+              <AudioButton text={item.german} />
+              <Pressable
+                accessibilityLabel={`Edit ${item.german}`}
+                disabled={deletingId !== null}
+                onPress={() => openEditForm(item)}
+                hitSlop={8}>
+                <Ionicons name="create-outline" size={24} color={t.accent} />
+              </Pressable>
+              <Pressable
+                accessibilityLabel={`Delete ${item.german}`}
+                disabled={deletingId !== null}
+                onPress={() => confirmDelete(item)}
+                hitSlop={8}>
+                <Ionicons name="trash-outline" size={24} color={t.danger} />
+              </Pressable>
+            </View>
           </View>
         )}
       />
@@ -141,7 +221,9 @@ export default function Vocabulary() {
               { backgroundColor: t.surface },
             ]}
             style={s.modalSheet}>
-            <Text style={[styles.h2, { color: t.text }]}>Add vocabulary</Text>
+            <Text style={[styles.h2, { color: t.text }]}>
+              {editingWord ? "Edit vocabulary" : "Add vocabulary"}
+            </Text>
             <Text style={[styles.muted, { color: t.muted }]}>
               German and English are required. Existing German words are not
               added twice.
@@ -188,7 +270,13 @@ export default function Vocabulary() {
                 disabled={saving}
               />
               <Button
-                title={saving ? "Adding..." : "Add word"}
+                title={
+                  saving
+                    ? "Saving..."
+                    : editingWord
+                      ? "Save changes"
+                      : "Add word"
+                }
                 onPress={saveWord}
                 disabled={saving}
               />
@@ -208,6 +296,7 @@ const s = StyleSheet.create({
     gap: 12,
   },
   input: { borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 16 },
+  rowActions: { flexDirection: "row", alignItems: "center", gap: 14 },
   modalBackdrop: {
     flex: 1,
     justifyContent: "flex-end",
