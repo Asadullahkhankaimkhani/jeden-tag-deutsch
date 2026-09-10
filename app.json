@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Jeden Tag Deutsch",
+    "slug": "jeden-tag-deutsch",
+    "scheme": "jedentag",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": ["expo-router", "expo-sqlite", "expo-notifications"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.jedentag.deutsch"
+    },
+    "experiments": { "typedRoutes": true }
+  }
+}

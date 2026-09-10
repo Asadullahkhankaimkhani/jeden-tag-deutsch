@@ -1,0 +1,2 @@
+import { Pressable } from 'react-native'; import { Ionicons } from '@expo/vector-icons'; import * as Speech from 'expo-speech'; import { useTheme } from './ui';
+export function AudioButton({text}:{text:string}){const t=useTheme();return <Pressable accessibilityLabel="Hear German pronunciation" onPress={()=>Speech.speak(text,{language:'de-DE',rate:.82})}><Ionicons name="volume-high" size={25} color={t.accent}/></Pressable>}
